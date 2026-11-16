@@ -15,7 +15,12 @@ export interface IPayload {
 export const EVENT_POOL_SEND = "eventpool:send";
 type EVENT_POOL_SEND = typeof EVENT_POOL_SEND;
 
-const DISPATCH_INTERVAL_MS = 60000;
+const DISPATCH_INTERVAL_MS = 3000;
+
+function toDispatchIntervalMs(interval: number): number {
+  // Play API sends seconds (10). Values that are already milliseconds stay.
+  return interval < 1000 ? interval * 1000 : interval;
+}
 
 export class EventPool extends EmitterBaseClass<{
   [EVENT_POOL_SEND]: IPayload[];
@@ -33,10 +38,7 @@ export class EventPool extends EmitterBaseClass<{
 
     this.queueDispatcher = this.queueDispatcher.bind(this);
 
-    this.dispatchIntervalId = setInterval(
-      this.queueDispatcher,
-      interval || DISPATCH_INTERVAL_MS,
-    );
+    this.updateInterval(interval || DISPATCH_INTERVAL_MS);
 
     if (isWebEnvironment()) {
       document.addEventListener("visibilitychange", this.queueDispatcher, {
@@ -73,10 +75,22 @@ export class EventPool extends EmitterBaseClass<{
     if (!isOnline || !this.payloadQueue.length) {
       return;
     }
-    const queue = this.payloadQueue.sort((a, b) => a.TimeStamp - b.TimeStamp);
+    const queue = this.payloadQueue.sort(
+      (a, b) => Number(a.Timestamp ?? 0) - Number(b.Timestamp ?? 0),
+    );
     this.payloadQueue = [];
     this.logger.debug("Analytics dispatched from pool", queue);
     this.emit(EVENT_POOL_SEND, queue);
+  }
+
+  updateInterval(interval: number) {
+    if (this.dispatchIntervalId !== null) {
+      clearInterval(this.dispatchIntervalId);
+    }
+    this.dispatchIntervalId = setInterval(
+      this.queueDispatcher,
+      toDispatchIntervalMs(interval),
+    );
   }
 
   public destroy() {

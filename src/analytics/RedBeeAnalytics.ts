@@ -56,7 +56,7 @@ export interface IDeviceInfo {
   model: string;
   modelNumber?: string;
   manufacturer: string;
-  appType: "samsung_tv" | "lg_tv" | "chromecast" | "browser";
+  appType: "samsung_tv" | "lg_tv" | "chromecast" | "browser" | "ios" | "android";
   appName?: string;
   pageUrl?: string;
   referrer?: string;
@@ -82,6 +82,10 @@ export class RedBeeAnalytics {
   private customerSpecificBaseUrl?: string;
 
   private assetId?: string;
+
+  private startTime?: number;
+
+  private mediaLocator?: string;
 
   private eventPool?: EventPool | undefined;
   private sessionId?: string | undefined;
@@ -245,6 +249,10 @@ export class RedBeeAnalytics {
     deviceModelNumber,
     deviceStats,
     exposureBaseUrl,
+    autoplay,
+    streamingTechnology,
+    mediaLocator,
+    analyticsPostInterval,
   }: CreatedOptions): void {
     if (!this.isActive()) {
       return;
@@ -254,11 +262,196 @@ export class RedBeeAnalytics {
 
     this.logger.debug("created", this.sessionId);
     this.assetId = assetId || "";
+    this.mediaLocator = mediaLocator;
     this.device.model = deviceModel || this.device.model;
     this.device.deviceStats = deviceStats || {};
     this.device.modelNumber = deviceModelNumber || this.device.modelNumber;
+    this.updatePlayerFields({
+      StreamingTechnology: streamingTechnology || "",
+      ...(analyticsPostInterval
+        ? { AnalyticsPostInterval: analyticsPostInterval }
+        : {}),
+    });
+    if (analyticsPostInterval) {
+      this.eventPool?.updateInterval(analyticsPostInterval);
+    }
 
+    this.eventPool?.add({
+      EventType: "Playback.Created",
+      AssetId: this.assetId,
+      AutoPlay: !!autoplay,
+      ...this.getDefaultFields(),
+    });
     this.deviceInfoEvent();
+  }
+
+  assetLoaded(assetId?: string): void {
+    if (!this.isActive()) {
+      return;
+    }
+    if (assetId) {
+      this.assetId = assetId;
+    }
+    this.eventPool?.add({
+      EventType: "Playback.HandshakeStarted",
+      AssetId: this.assetId,
+      ...this.getDefaultFields(),
+    });
+  }
+
+  playerReady(playerTech?: string, techVersion?: string): void {
+    if (!this.isActive()) {
+      return;
+    }
+    this.updatePlayerFields({
+      Technology: playerTech || this.playerFields.Technology,
+      TechVersion: techVersion || this.playerFields.TechVersion,
+    });
+    this.eventPool?.add({
+      EventType: "Playback.PlayerReady",
+      ...this.getDefaultFields(),
+    });
+  }
+
+  playing(durationSeconds?: number): void {
+    if (!this.isActive()) {
+      return;
+    }
+    this.eventPool?.add(
+      {
+        EventType: "Playback.Started",
+        AssetId: this.assetId,
+        VideoLength:
+          durationSeconds && durationSeconds > 0
+            ? Math.round(durationSeconds * 1000)
+            : undefined,
+        MediaLocator: this.mediaLocator,
+        ...this.getDefaultFields(),
+        OffsetTime: this.startTime,
+      },
+      true,
+    );
+  }
+
+  paused(currentTime?: number): void {
+    if (!this.isActive()) {
+      return;
+    }
+    this.eventPool?.add({
+      EventType: "Playback.Paused",
+      ...this.getDefaultFields(currentTime),
+    });
+  }
+
+  resume(currentTime?: number): void {
+    if (!this.isActive()) {
+      return;
+    }
+    this.eventPool?.add({
+      EventType: "Playback.Resumed",
+      ...this.getDefaultFields(currentTime),
+    });
+  }
+
+  seeked(currentTime?: number): void {
+    if (!this.isActive()) {
+      return;
+    }
+    this.eventPool?.add({
+      EventType: "Playback.ScrubbedTo",
+      ...this.getDefaultFields(currentTime),
+    });
+  }
+
+  buffering(currentTime?: number): void {
+    if (!this.isActive()) {
+      return;
+    }
+    this.eventPool?.add({
+      EventType: "Playback.BufferingStarted",
+      ...this.getDefaultFields(currentTime),
+    });
+  }
+
+  buffered(currentTime?: number): void {
+    if (!this.isActive()) {
+      return;
+    }
+    this.eventPool?.add({
+      EventType: "Playback.BufferingEnded",
+      ...this.getDefaultFields(currentTime),
+    });
+  }
+
+  heartbeat(currentTime?: number): void {
+    if (!this.isActive()) {
+      return;
+    }
+    this.eventPool?.add({
+      EventType: "Playback.Heartbeat",
+      ...this.getDefaultFields(currentTime),
+    });
+  }
+
+  mediaEnded(currentTime?: number): void {
+    if (!this.isActive()) {
+      return;
+    }
+    this.eventPool?.add(
+      {
+        EventType: "Playback.Completed",
+        ...this.getDefaultFields(currentTime),
+      },
+      true,
+    );
+  }
+
+  dispose(currentTime?: number): void {
+    if (!this.isActive()) {
+      return;
+    }
+    this.eventPool?.add(
+      {
+        EventType: "Playback.Aborted",
+        ...this.getDefaultFields(currentTime),
+      },
+      true,
+    );
+  }
+
+  playbackError(message?: string, currentTime?: number): void {
+    if (!this.isActive()) {
+      return;
+    }
+    this.eventPool?.add(
+      {
+        EventType: "Playback.Error",
+        AssetId: this.assetId,
+        Message: message,
+        ...this.getDefaultFields(currentTime),
+      },
+      true,
+    );
+  }
+
+  startCasting(): void {
+    if (!this.isActive()) {
+      return;
+    }
+    this.eventPool?.add({
+      EventType: "Playback.StartCasting",
+      ...this.getDefaultFields(),
+    });
+  }
+
+  stopCasting(): void {
+    if (!this.isActive()) {
+      return;
+    }
+    this.eventPool?.add({
+      EventType: "Playback.StopCasting",
+      ...this.getDefaultFields(),
+    });
   }
 
   runEvent({
@@ -318,10 +511,24 @@ export class RedBeeAnalytics {
     };
   }
 
-  getDefaultFields() {
+  getDefaultFields(currentTime?: number) {
     return {
       Timestamp: Date.now(),
       SdkVersion: SDK_VERSION,
+      DeviceModel: this.device.model,
+      Manufacturer: this.device.manufacturer,
+      AppType: this.device.appType,
+      OS: this.device.os,
+      OSVersion: this.device.osVersion,
+      OffsetTime:
+        currentTime && currentTime > 0
+          ? Math.floor(currentTime * 1000)
+          : undefined,
+      Player: this.playerFields.Player,
+      Version: this.playerFields.Version,
+      Technology: this.playerFields.Technology,
+      TechVersion: this.playerFields.TechVersion,
+      StreamingTechnology: this.playerFields.StreamingTechnology,
       PlayerTechnology: this.playerFields.Technology,
     };
   }
