@@ -20,6 +20,9 @@ export interface IDeviceStats {
 export type CreatedOptions = {
   assetId?: string;
   analyticsPostInterval?: number;
+  autoplay?: boolean;
+  streamingTechnology?: string;
+  mediaLocator?: string;
   deviceModel?: string;
   deviceModelNumber?: string;
   deviceStats?: IDeviceStats;
@@ -135,6 +138,20 @@ export type AnalyticsWebProps = AnalyticsBaseProps & {
   player?: PlayerAPI;
 };
 
+export type AnalyticsPlayback = {
+  playSessionId?: string;
+  assetId?: string;
+  autoplay?: boolean;
+  streamingTechnology?: string;
+  mediaLocator?: string;
+  postInterval?: number;
+  percentage?: number;
+  analyticsBaseUrl?: string;
+  exposureBaseUrl?: string;
+  resolveDuration?: () => Promise<number>;
+};
+
 export type AnalyticsRNProps = AnalyticsBaseProps & {
   callbacks: CallbackMap;
+  playback?: AnalyticsPlayback;
 };
