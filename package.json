@@ -1,6 +1,6 @@
 {
   "name": "@ericssonbroadcastservices/redbee-analytics-bitmovin",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "type": "commonjs",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
